@@ -53,17 +53,23 @@ jobs:
         run: scripts/check-macos-target.sh target/debug/ducklocal
 
   build:
-    # The release ships Linux and Windows builds too; nothing else compiles
-    # them, so a change that breaks either shows up here, on the pull request,
-    # rather than on a release tag. Linux builds only; Windows runs the tests
-    # as well, since its paths (drive letters, `\`, no `$HOME`) are where the
-    # macOS run cannot catch a mistake.
+    # The release ships Linux, Windows and Intel macOS builds too; nothing
+    # else compiles them, so a change that breaks one shows up here, on the
+    # pull request, rather than on a release tag. Linux builds only; Windows
+    # runs the tests as well, since its paths (drive letters, `\`, no `$HOME`)
+    # are where the macOS run cannot catch a mistake. The macOS leg only
+    # compiles: the suite already runs on macos-latest, and this leg's answer
+    # is whether the architecture the release ships compiles. Native, not
+    # cross-compiled — the bundled DuckDB C++ is best-effort under
+    # cross-compilation. macos-15-intel is GitHub's x86_64 image; the macos-13
+    # Intel runner it replaced was retired in December 2025.
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-22.04
           - os: windows-latest
+          - os: macos-15-intel
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -97,8 +103,16 @@ jobs:
             libvulkan1
 
       - name: Build
-        if: runner.os == 'Linux'
+        if: runner.os != 'Windows'
         run: cargo build --locked
+
+      # The Intel leg compiles the DuckDB C++ the release ships for Intel
+      # Macs; the deployment-target pin (.cargo/config.toml) must stamp there
+      # too, or the oldest macOS the app promises fails on exactly one
+      # architecture.
+      - name: Check macOS deployment target
+        if: runner.os == 'macOS'
+        run: scripts/check-macos-target.sh target/debug/ducklocal
 
       # Ordinary local work must not reach the network: see
       # docs/network-and-privacy.md.

@@ -25,8 +25,21 @@ NAME="DuckLocalPreview"
 SRC="quicklook/extension"
 APPEX="$APP/Contents/PlugIns/$NAME.appex"
 # The deployment target the host app declares (assets/Info.plist), and the
-# first macOS with data-based Quick Look previews.
-TARGET="arm64-apple-macos12.0"
+# first macOS with data-based Quick Look previews. The architecture follows
+# the engine it links: RUST_TARGET's when the release workflow builds for a
+# specific triple, else the build machine's own — so the release's Intel leg
+# gets an x86_64 extension, as a local bundle.sh on an Intel Mac would.
+if [ -n "${RUST_TARGET:-}" ]; then
+  # Rust spells Apple Silicon "aarch64"; Swift's target string says "arm64".
+  case "$RUST_TARGET" in
+    aarch64-apple-darwin) ARCH="arm64" ;;
+    x86_64-apple-darwin)  ARCH="x86_64" ;;
+    *) echo "build-quicklook: unsupported RUST_TARGET: $RUST_TARGET" >&2; exit 1 ;;
+  esac
+else
+  ARCH="$(uname -m)"
+fi
+TARGET="${ARCH}-apple-macos12.0"
 
 if [ -n "${RUST_TARGET:-}" ]; then
   cargo build --release --locked -p ducklocal-quicklook --target "$RUST_TARGET"

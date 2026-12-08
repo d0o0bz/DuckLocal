@@ -33,6 +33,7 @@
 | 平台 | 安装包 |
 | --- | --- |
 | macOS 12+（Apple 芯片） | [ducklocal-macos-arm64.dmg](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-macos-arm64.dmg)（已签名并公证） |
+| macOS 12+（Intel） | [ducklocal-macos-x86_64.dmg](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-macos-x86_64.dmg)（已签名并公证） |
 | Windows x86_64 | [ducklocal-windows-x86_64.zip](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-windows-x86_64.zip) |
 | Linux x86_64 | [ducklocal-linux-x86_64.tar.gz](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-linux-x86_64.tar.gz) |
 

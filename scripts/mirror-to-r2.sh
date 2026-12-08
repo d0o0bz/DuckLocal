@@ -1,12 +1,12 @@
 #!/bin/sh
-# Mirror a release's three packages to the R2 bucket behind dl.ducklocal.app,
+# Mirror a release's four packages to the R2 bucket behind dl.ducklocal.app,
 # which ducklocal.app links to: GitHub's download host is slow or unreachable
 # for many visitors in mainland China.
 #
 #   scripts/mirror-to-r2.sh v0.1.2 [package ...]
 #
 # With packages given (the release workflow passes the files it just
-# published), those are uploaded; without, the three are fetched from the
+# published), those are uploaded; without, the four are fetched from the
 # GitHub release of that tag first, which backfills an older release.
 #
 # Each package goes to <tag>/<name>, and — unless the tag is a prerelease
@@ -24,7 +24,7 @@ set -eu
 tag=${1:?usage: mirror-to-r2.sh <tag> [package ...]}
 shift
 bucket=${R2_BUCKET:-ducklocalapp}
-names="ducklocal-macos-arm64.dmg ducklocal-linux-x86_64.tar.gz ducklocal-windows-x86_64.zip"
+names="ducklocal-macos-arm64.dmg ducklocal-macos-x86_64.dmg ducklocal-linux-x86_64.tar.gz ducklocal-windows-x86_64.zip"
 
 manifest=$(mktemp)
 trap 'rm -f "$manifest"; [ -n "${dir:-}" ] && rm -rf "$dir"' EXIT

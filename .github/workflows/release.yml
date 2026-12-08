@@ -17,7 +17,22 @@ jobs:
   build-macos:
     # bundle.sh ships a .app and package-macos.sh turns it into a signed,
     # notarized dmg: the one platform with an installer and a signature.
-    runs-on: macos-15
+    # Each architecture builds natively on the machine that runs it: the
+    # bundled DuckDB C++ is only best-effort under cross-compilation (the
+    # duckdb-rs crate does not cover it in its own CI), so the Intel dmg is
+    # built on GitHub's x86_64 macOS image — macos-15-intel, the label that
+    # replaced the retired macos-13 Intel runner in December 2025.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            rust-target: aarch64-apple-darwin
+            package: ducklocal-macos-arm64.dmg
+          - runner: macos-15-intel
+            rust-target: x86_64-apple-darwin
+            package: ducklocal-macos-x86_64.dmg
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Checkout code
@@ -26,15 +41,15 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin
+          targets: ${{ matrix.rust-target }}
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
         with:
-          key: aarch64-apple-darwin
+          key: ${{ matrix.rust-target }}
 
       - name: Build release binary
-        run: cargo build --release --locked --target aarch64-apple-darwin
+        run: cargo build --release --locked --target ${{ matrix.rust-target }}
 
       - name: Import signing certificate
         env:
@@ -80,12 +95,12 @@ jobs:
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
           # The Quick Look engine builds for the same target as the app
           # above, so it reuses that DuckDB build.
-          RUST_TARGET: aarch64-apple-darwin
+          RUST_TARGET: ${{ matrix.rust-target }}
         run: |
           VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           scripts/package-macos.sh \
-            target/aarch64-apple-darwin/release/ducklocal \
-            ducklocal-macos-arm64.dmg \
+            target/${{ matrix.rust-target }}/release/ducklocal \
+            ${{ matrix.package }} \
             "$VERSION"
 
       # The app and its Quick Look extension, as they ship: each must load
@@ -96,8 +111,8 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
-          name: ducklocal-macos-arm64.dmg
-          path: ducklocal-macos-arm64.dmg
+          name: ${{ matrix.package }}
+          path: ${{ matrix.package }}
 
   build-linux:
     # A tarball of the binary. Ubuntu 22.04 rather than latest, so the glibc
@@ -208,7 +223,7 @@ jobs:
           # wrong contents under the right name.
           set -euo pipefail
           files=""
-          for name in ducklocal-macos-arm64.dmg ducklocal-linux-x86_64.tar.gz ducklocal-windows-x86_64.zip; do
+          for name in ducklocal-macos-arm64.dmg ducklocal-macos-x86_64.dmg ducklocal-linux-x86_64.tar.gz ducklocal-windows-x86_64.zip; do
             found=$(find artifacts -type f -name "$name" | head -1)
             if [ -z "$found" ]; then
               echo "::error::no $name under artifacts/"

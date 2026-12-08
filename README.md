@@ -33,6 +33,7 @@ No connections to set up, no schema to create, nothing uploaded.
 | Platform | Package |
 | --- | --- |
 | macOS 12+ (Apple silicon) | [ducklocal-macos-arm64.dmg](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-macos-arm64.dmg) (signed and notarized) |
+| macOS 12+ (Intel) | [ducklocal-macos-x86_64.dmg](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-macos-x86_64.dmg) (signed and notarized) |
 | Windows x86_64 | [ducklocal-windows-x86_64.zip](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-windows-x86_64.zip) |
 | Linux x86_64 | [ducklocal-linux-x86_64.tar.gz](https://github.com/JetSquirrel/DuckLocal/releases/latest/download/ducklocal-linux-x86_64.tar.gz) |
 
