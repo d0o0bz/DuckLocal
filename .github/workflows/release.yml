@@ -226,6 +226,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    # Mirror credentials (dl.ducklocal.app). Absent, the mirror step is
+    # skipped: the GitHub release still ships, but no latest.json goes up,
+    # so the in-app updater sees nothing. Backfill later with
+    # `scripts/mirror-to-r2.sh <tag>` once the secrets exist.
+    env:
+      HAS_MIRROR_SECRETS: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
 
     steps:
       - name: Checkout code
@@ -306,6 +312,9 @@ jobs:
       # usable speed. After the GitHub release, so a failed mirror shows up
       # as this step failing, never as a missing release.
       - name: Mirror to R2
+        # Skipped while the Cloudflare secrets are absent (see the release
+        # job's env): the GitHub release ships either way.
+        if: env.HAS_MIRROR_SECRETS == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
