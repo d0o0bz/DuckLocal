@@ -33,6 +33,13 @@ jobs:
             rust-target: x86_64-apple-darwin
             package: ducklocal-macos-x86_64.dmg
     runs-on: ${{ matrix.runner }}
+    # The Developer ID secrets decide the signing mode. Absent (no Apple
+    # Developer membership yet), the macOS legs take package-macos.sh's
+    # ad-hoc path: a signed, unnotarized dmg whose first launch needs a
+    # manual allow in System Settings. Adding the secrets later switches
+    # both legs to the real path with no workflow change.
+    env:
+      HAS_SIGNING_SECRETS: ${{ secrets.MACOS_CERTIFICATE != '' }}
 
     steps:
       - name: Checkout code
@@ -52,6 +59,7 @@ jobs:
         run: cargo build --release --locked --target ${{ matrix.rust-target }}
 
       - name: Import signing certificate
+        if: env.HAS_SIGNING_SECRETS == 'true'
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PWD: ${{ secrets.MACOS_CERTIFICATE_PWD }}
@@ -60,6 +68,19 @@ jobs:
           # A throwaway keychain for this run: importing into the runner's
           # login keychain would leave a distribution private key behind
           # for whatever runs next.
+          #
+          # Missing credentials fail here, named: `security import` on an
+          # empty .p12 only says "Unable to decode the provided data", which
+          # reads like a corrupt certificate rather than a missing secret.
+          missing=0
+          for var in MACOS_CERTIFICATE MACOS_CERTIFICATE_PWD NOTARY_KEY_BASE64; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::$var is not set; add it under Settings → Secrets and variables → Actions."
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+
           KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
           KEYCHAIN_PASSWORD="$(openssl rand -base64 24)"
           CERTIFICATE_PATH="$RUNNER_TEMP/certificate.p12"
@@ -89,10 +110,14 @@ jobs:
       - name: Install dmgbuild
         run: pipx install dmgbuild
 
-      - name: Package, sign and notarize
+      - name: Package and sign
         env:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+          # '-' selects package-macos.sh's ad-hoc path while the Developer
+          # ID secrets are absent; with them, the script auto-detects the
+          # identity from the keychain the import step filled.
+          MACOS_SIGN_IDENTITY: ${{ env.HAS_SIGNING_SECRETS != 'true' && '-' || '' }}
           # The Quick Look engine builds for the same target as the app
           # above, so it reuses that DuckDB build.
           RUST_TARGET: ${{ matrix.rust-target }}

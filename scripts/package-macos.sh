@@ -28,7 +28,13 @@
 # Optional:
 #   MACOS_SIGN_IDENTITY  Signing identity. Defaults to the one
 #                        "Developer ID Application" identity in the
-#                        keychain, which is what CI imports.
+#                        keychain, which is what CI imports. "-"
+#                        selects the ad-hoc path instead: no Developer
+#                        ID signing, no notarization, and a first
+#                        launch that needs a manual allow in System
+#                        Settings → Privacy & Security. That is the
+#                        path CI takes while there is no Apple
+#                        Developer membership.
 set -euo pipefail
 
 BINARY="$1"
@@ -48,6 +54,15 @@ die() {
 # configuration mistake, and finding out after a five-minute build is worse
 # than finding out now.
 # ---------------------------------------------------------------------------
+
+# "-" selects the ad-hoc path: no Developer ID identity, no notarization.
+# Real signing stays the default, and the only path that ships a
+# Gatekeeper-transparent dmg.
+if [ "${MACOS_SIGN_IDENTITY:-}" = "-" ]; then
+  AD_HOC=1
+else
+  AD_HOC=""
+fi
 
 if [ -z "${MACOS_SIGN_IDENTITY:-}" ]; then
   # `security find-identity` prints one indented line per identity:
@@ -75,14 +90,16 @@ $(printf '  %s\n' "${IDENTITIES[@]}")" ;;
   esac
 fi
 
-for var in NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER; do
-  [ -n "${!var:-}" ] || die "$var is not set.
+if [ -z "$AD_HOC" ]; then
+  for var in NOTARY_KEY NOTARY_KEY_ID NOTARY_ISSUER; do
+    [ -n "${!var:-}" ] || die "$var is not set.
 
 Notarization needs an App Store Connect API key. Create one under
 App Store Connect -> Users and Access -> Integrations -> Keys, then set
 NOTARY_KEY (path to the .p8), NOTARY_KEY_ID and NOTARY_ISSUER."
-done
-[ -f "$NOTARY_KEY" ] || die "NOTARY_KEY points at no file: $NOTARY_KEY"
+  done
+  [ -f "$NOTARY_KEY" ] || die "NOTARY_KEY points at no file: $NOTARY_KEY"
+fi
 command -v dmgbuild >/dev/null || die "dmgbuild is not installed; it lays out
 the dmg window. Install it with: pipx install dmgbuild"
 [ -f "$ENTITLEMENTS" ] || die "$ENTITLEMENTS is missing; run this from the \
@@ -131,16 +148,30 @@ plutil -replace CFBundleVersion -string "$VERSION" "$APP/Contents/Info.plist"
 # extension must be sandboxed, and the app itself is not.
 # ---------------------------------------------------------------------------
 
-sign() {
-  codesign --force --timestamp --options runtime \
-    --sign "$MACOS_SIGN_IDENTITY" "$1"
-}
+# --timestamp needs a timestamp authority, which only makes sense with a
+# real identity; ad-hoc code has nothing to timestamp against.
+if [ -n "$AD_HOC" ]; then
+  sign() {
+    codesign --force --options runtime --sign - "$1"
+  }
 
-sign_app() {
-  codesign --force --timestamp --options runtime \
-    --entitlements "$ENTITLEMENTS" \
-    --sign "$MACOS_SIGN_IDENTITY" "$1"
-}
+  sign_app() {
+    codesign --force --options runtime \
+      --entitlements "$ENTITLEMENTS" \
+      --sign - "$1"
+  }
+else
+  sign() {
+    codesign --force --timestamp --options runtime \
+      --sign "$MACOS_SIGN_IDENTITY" "$1"
+  }
+
+  sign_app() {
+    codesign --force --timestamp --options runtime \
+      --entitlements "$ENTITLEMENTS" \
+      --sign "$MACOS_SIGN_IDENTITY" "$1"
+  }
+fi
 
 scripts/build-quicklook.sh "$APP" "$MACOS_SIGN_IDENTITY"
 sign_app "$APP/Contents/MacOS/$EXECUTABLE"
@@ -169,38 +200,47 @@ codesign --verify --deep --strict --verbose=2 "$APP"
 # side by side, big, with an arrow between them. scripts/dmg-settings.py has the layout.
 dmgbuild -s scripts/dmg-settings.py -D app="$APP" DuckLocal "$DMG"
 
-# The disk image gets its own signature too: Gatekeeper's open assessment
-# (the spctl check below) rejects a notarized, stapled dmg that carries no
-# code signature of its own. No --options runtime here — the hardened
-# runtime applies to executables, not container formats.
-codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$DMG"
+if [ -n "$AD_HOC" ]; then
+  # Nothing to staple — notarization never happened. First launch sends
+  # the user to System Settings → Privacy & Security to allow the app.
+  echo "package-macos: $DMG is ad-hoc signed only (not notarized)"
+else
+  # The disk image gets its own signature too: Gatekeeper's open assessment
+  # (the spctl check below) rejects a notarized, stapled dmg that carries no
+  # code signature of its own. No --options runtime here — the hardened
+  # runtime applies to executables, not container formats.
+  codesign --force --timestamp --sign "$MACOS_SIGN_IDENTITY" "$DMG"
 
-echo "package-macos: notarizing $DMG"
-SUBMIT_LOG=$(mktemp -t notarytool)
-if ! xcrun notarytool submit "$DMG" \
-    --key "$NOTARY_KEY" \
-    --key-id "$NOTARY_KEY_ID" \
-    --issuer "$NOTARY_ISSUER" \
-    --wait --timeout 300m | tee "$SUBMIT_LOG"; then
-  # Rejected or timed out: Apple's log says exactly which and why.
-  SUBMISSION_ID=$(sed -n 's/^  id: //p' "$SUBMIT_LOG" | head -1)
-  if [ -n "$SUBMISSION_ID" ]; then
-    xcrun notarytool log "$SUBMISSION_ID" \
-      --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" || true
+  echo "package-macos: notarizing $DMG"
+  SUBMIT_LOG=$(mktemp -t notarytool)
+  if ! xcrun notarytool submit "$DMG" \
+      --key "$NOTARY_KEY" \
+      --key-id "$NOTARY_KEY_ID" \
+      --issuer "$NOTARY_ISSUER" \
+      --wait --timeout 300m | tee "$SUBMIT_LOG"; then
+    # Rejected or timed out: Apple's log says exactly which and why.
+    SUBMISSION_ID=$(sed -n 's/^  id: //p' "$SUBMIT_LOG" | head -1)
+    if [ -n "$SUBMISSION_ID" ]; then
+      xcrun notarytool log "$SUBMISSION_ID" \
+        --key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" || true
+    fi
+    die "notarization did not complete cleanly (see log above)"
   fi
-  die "notarization did not complete cleanly (see log above)"
+  xcrun stapler staple "$DMG"
 fi
-xcrun stapler staple "$DMG"
 
 # ---------------------------------------------------------------------------
-# What a user's Mac will conclude. `spctl` here is the whole point of the
-# exercise: it is the check that rejected every build before this one. The
-# .app assessment works only online: its ticket lives on Apple's servers,
-# not stapled to the bundle (see the notarization comment above).
+# What a user's Mac will conclude — signed releases only. `spctl` here is
+# the whole point of the exercise: it is the check that rejected every
+# build before this one. The .app assessment works only online: its ticket
+# lives on Apple's servers, not stapled to the bundle (see the notarization
+# comment above).
 # ---------------------------------------------------------------------------
 
-xcrun stapler validate "$DMG"
-spctl --assess --type execute --verbose=2 "$APP"
-spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+if [ -z "$AD_HOC" ]; then
+  xcrun stapler validate "$DMG"
+  spctl --assess --type execute --verbose=2 "$APP"
+  spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
 
-echo "package-macos: $DMG is signed, notarized and stapled"
+  echo "package-macos: $DMG is signed, notarized and stapled"
+fi
